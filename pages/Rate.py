@@ -1,113 +1,68 @@
-import streamlit as st
-import pandas as pd
+import math
 import os
-st.set_page_config(layout="wide")
-# if "df" not in st.session_state:
-#   if os.path.exists("Rate.csv"):
-#       st.session_state["df"]=pd.read_csv("Rate.csv")
-#   else:
-#       st.session_state["df"]=pd.read_csv("rate_.csv")
-#       st.session_state["df"].to_csv("Rate.csv",index=False)
-# df=st.session_state["df"]
-# ########################################################
-# if "df_ship" not in st.session_state:
-#   if os.path.exists("Shiping_Rate.csv"):
-#       st.session_state["df_ship"]=pd.read_csv("Shiping_Rate.csv")
-#   else:
-#       st.session_state["df_ship"]=pd.read_csv("Shiping_rate.csv")
-#       st.session_state["df_ship"].to_csv("Shiping_rate.csv",index=False)
-# df_ship=st.session_state["df_ship"]
-# #########################################################
-if (st.session_state['login']) and (st.session_state["result"].get("role")=="admin"):
-    df=st.session_state["df"]
-    lab_df=st.session_state["lab_df"]
-    shiping_df=st.session_state["shiping_df"]
-    ###############################################
-    ################### Shipping ##################
+import tempfile
+import streamlit as st
+from ui_common import start
+from box_pricing import ROOT, rates
 
-    df_ship=st.session_state["df_ship"]
+start("Rate management",admin=True)
+st.title("Rate management")
+st.caption("Edit manufacturing and shipping rates. Existing calculated quotes retain their submitted costs.")
 
-    form=st.sidebar.form("Rate Update")
-    m_size=form.selectbox(
-        "Machine Size",
-        ["12x17","23x17", "25x36", "28x40","35x45","40x56"])
-    # # enter_age=form.checkbox("Enable Age")
-    Col=form.selectbox(
-        "Feature",df.columns[1:10]
-        # ["12x17","23x17", "25x36", "28x40","35x45","40x56"]
-        )
-    Rate=form.number_input("Rate",)
-    submitted = form.form_submit_button("Submit")
-    if submitted:
+def save(table,filename):
+    if not all(math.isfinite(float(v)) and float(v)>=0 for v in table.iloc[:,1:].to_numpy().ravel()):
+        raise ValueError("Rates must be finite and non-negative.")
+    fd,temp = tempfile.mkstemp(dir=ROOT,suffix=".csv")
+    os.close(fd)
+    try:
+        table.to_csv(temp,index=False)
+        os.replace(temp,ROOT/filename)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
+
+df = rates()
+ship = rates(True)
+category = st.radio("Rate category",["Machine operations","Materials & finishing","Courier weight slabs","Courier volume rates"],horizontal=True)
+shipping = category.startswith("Courier")
+table = ship if shipping else df
+row_field = "KG" if shipping else "Machine_size"
+filename = "Shiping_Rate.csv" if shipping else "Rate.csv"
+global_scope = category in ["Materials & finishing","Courier volume rates"]
+columns = {"Machine operations":df.columns[1:10],"Materials & finishing":df.columns[10:],
+           "Courier weight slabs":ship.columns[1:4],"Courier volume rates":ship.columns[4:]}[category]
+a,b = st.columns(2)
+feature = a.selectbox("Feature",list(columns))
+if global_scope:
+    b.caption("This change applies to all rows, matching the original rate editor.")
+    current = float(table[feature].iloc[0])
+    row = None
+else:
+    row = b.selectbox("Weight slab (kg)" if shipping else "Machine",table[row_field].tolist())
+    current = float(table.loc[table[row_field]==row,feature].iloc[0])
+with st.form("rate_form"):
+    value = st.number_input("New rate",min_value=0.0,value=current,key=f"{category}_{feature}_{row}_{current}")
+    confirmed = st.checkbox("Confirm rate update")
+    submitted = st.form_submit_button("Save rate",type="primary")
+if submitted:
+    if not confirmed:
+        st.warning("Confirm the update before saving.")
+    else:
         try:
-            df.loc[df.Machine_size ==m_size,Col]=Rate
-            df.to_csv("Rate.csv",index=False)
-        except Exception as e:
-            print(e)
-
-    form1=st.sidebar.form("Rate_Update")
-    # Col=form1.selectbox(
-    #     "Feature",df.columns[10:]
-    #     )
-    Col=form1.selectbox(
-        "Feature",df.columns[10:]
-        )
-    Rate=form1.number_input("Rate",)
-    submit = form1.form_submit_button("Submit")
-    if submit:
-        try:
-            df.loc[:,Col]=Rate
-            df.to_csv("Rate.csv",index=False)
-        except Exception as e:
-            print(e)
-    ####################################################################
-    form2=st.sidebar.form("Rate_Update_ship")
-
-    Col=form2.selectbox(
-        "Feature",df_ship.columns[4:]
-        )
-    Rate=form2.number_input("Rate",)
-    submit = form2.form_submit_button("Submit_ship")
-    if submit:
-        try:
-            df_ship.loc[:,Col]=Rate
-            df_ship.to_csv("Shiping_Rate.csv",index=False)
-        except Exception as e:
-            print(e)
-    ##############################################
-    form3=st.sidebar.form("Shiping_Rate Update")
-    kg=form3.selectbox(
-        "Kg",
-        [1,2,5,10,15,20,25,])
-    # # enter_age=form.checkbox("Enable Age")
-    Col=form3.selectbox(
-        "Feature",df_ship.columns[1:4]
-        # ["12x17","23x17", "25x36", "28x40","35x45","40x56"]
-        )
-    Rate=form3.number_input("Rate",)
-    submitted = form3.form_submit_button("Submit")
-    if submitted:
-        try:
-            df_ship.loc[df_ship.KG ==kg,Col]=Rate
-            df_ship.to_csv("Shiping_Rate.csv",index=False)
-        except Exception as e:
-            print(e)
-
-
-    ##############################################
-    st.dataframe(df.iloc[:,:10],hide_index=True,width=1000)
-    st.dataframe(df.iloc[:1,10:21],hide_index=True,width=1000)
-    st.dataframe(df.iloc[:1,21:],hide_index=True,width=1000)
-    st.dataframe(df_ship,hide_index=True,width=1000)
-    @st.cache_data
-    def convert_df(df):
-        # IMPORTANT: Cache the conversion to prevent computation on every rerun
-        return df.to_csv(index=False).encode('utf-8')
-
-    csv = convert_df(df)
-    st.sidebar.download_button(
-        label="Download data as CSV",
-        data=csv,
-        file_name='Rate.csv',
-        mime='text/csv',
-    )
+            latest = rates(shipping)
+            mask = slice(None) if global_scope else latest[row_field]==row
+            latest.loc[mask,feature] = value
+            save(latest,filename)
+            st.success("Rate saved.")
+        except (ValueError,OSError,KeyError) as exc:
+            st.error("Rate not saved: "+str(exc))
+st.subheader("Current rate tables")
+a,b = st.tabs(["Manufacturing","Shipping"])
+with a:
+    data = rates()
+    st.dataframe(data,hide_index=True,use_container_width=True)
+    st.download_button("Download manufacturing rates",data.to_csv(index=False),file_name="Rate.csv",mime="text/csv")
+with b:
+    data = rates(True)
+    st.dataframe(data,hide_index=True,use_container_width=True)
+    st.download_button("Download shipping rates",data.to_csv(index=False),file_name="Shiping_Rate.csv",mime="text/csv")

@@ -1,54 +1,57 @@
-from pymongo import MongoClient
-import streamlit as st
+import math
 import pandas as pd
-# from function_file import shipping_cost,shipping_cost_vol
-from function_file import *
-# from estimator import display_mongodb_data
+import streamlit as st
+from ui_common import start, money
+from box_pricing import rates
+from function_file import shipping_cost, shipping_cost_vol
 
-# if (st.session_state['login']) and (st.session_state["result"].get("role")=="admin"):
-if (st.session_state['login']):
-    # shiping_df=display_mongodb_data(st.session_state["shiping_df"])
-    # df_ship=display_mongodb_data(st.session_state['shipping_rate'])
-    df=st.session_state["df"]
-    lab_df=st.session_state["lab_df"]
-    shiping_df=st.session_state["shiping_df"]
-    ###############################################
-    ################### Shipping ##################
-
-    df_ship=st.session_state["df_ship"]
-    ################# Shipping ########################
-    form = st.sidebar.form("my_form")
-    form.header("Shipping")
-    col1,col2=form.columns(2)
-    gsm=col1.number_input("GSM", min_value=0.0)
-    Req_Q=col2.number_input("Req Quantity", min_value=0.0)
-    col1,col2=form.columns(2)
-    Company=col1.selectbox(
-        "Shipping company",
-        ["FED EX","SKY Net","DHL",])
-    custom_weight=col2.number_input("Shipping box weight", min_value=0.0)
-    col1,col2,col3=form.columns(3)
-    height=col3.number_input("height", min_value=0.0)
-    length=col1.number_input("length", min_value=0.0)
-    width=col2.number_input("width", min_value=0.0)
-    # Every form must have a submit button.
-    submitted = form.form_submit_button("Submit")
+start("Shipping")
+st.title("Shipping estimator")
+st.caption("Estimate courier charges separately from box manufacturing.")
+a,b = st.columns([3,2],gap="large")
+with a:
+    courier = st.selectbox("Courier",["FED EX","SKY Net","DHL"])
+    mode = st.radio("Weight method",["Paper weight","Volumetric weight"],horizontal=True)
+    with st.form("shipping_form"):
+        x,y = st.columns(2)
+        length = x.number_input("Length (inches)",min_value=0.0)
+        width = y.number_input("Width (inches)",min_value=0.0)
+        if mode == "Volumetric weight":
+            height = st.number_input("Height (inches)",min_value=0.0)
+            gsm = 0
+        else:
+            gsm = st.number_input("GSM",min_value=0.0)
+            height = 0
+        x,y = st.columns(2)
+        quantity = x.number_input("Quantity",min_value=1,step=1)
+        extra = y.number_input("Additional packaging weight (kg)",min_value=0.0)
+        submitted = st.form_submit_button("Calculate shipping",type="primary",use_container_width=True)
+with b:
+    st.subheader("Shipping summary")
     if submitted:
-            ##################### Shipping ###############################
-        # shipping_rate,weight=shipping_cost(W_P,L_P,gsm,Req_Q,df_ship,Company,custom_weight)
-            if (height!=0):
-                shipping_rate,weight=shipping_cost_vol(length,width,height,Req_Q,df_ship,Company,custom_weight)
-                shiping_df["Vol_Price"]=shipping_rate
+        try:
+            if min(length,width)<=0 or (mode=="Paper weight" and gsm<=0) or (mode=="Volumetric weight" and height<=0):
+                raise ValueError("Enter positive dimensions and stock weight or height.")
+            table = rates(True)
+            if mode=="Volumetric weight":
+                price,weight = shipping_cost_vol(length,width,height,quantity,table,courier,extra)
             else:
-                shipping_rate,weight=shipping_cost(length,width,gsm,Req_Q,df_ship,Company,custom_weight)         
-                shiping_df["Price"].iloc[0]=shipping_rate
-            shiping_df["Total weight"].iloc[0]=weight
-            # st.dataframe(shiping_df, width=700,hide_index=True,)  
-            st.write(weight)         
-            #######################################################
-    try:
-        st.metric("shipping",shipping_rate,weight)
-    except:
-        st.metric("shipping",0,0)
-    st.dataframe(shiping_df,hide_index=True,)
-    ###################### Shipping ######################
+                price,weight = shipping_cost(length,width,gsm,quantity,table,courier,extra)
+            if not math.isfinite(weight) or not math.isfinite(price) or weight<=0 or price<0:
+                raise ValueError("No valid courier rate was returned.")
+            st.session_state.shipping_quote = {"Courier":courier,"Method":mode,"Length":length,"Width":width,
+                "Height":height,"GSM":gsm,"Quantity":quantity,"Additional kg":extra,"Weight (kg)":weight,"Shipping cost":price}
+        except (ValueError,KeyError,OSError,TypeError) as exc:
+            st.error(str(exc))
+    if "shipping_quote" in st.session_state:
+        q = st.session_state.shipping_quote
+        st.metric("Shipping estimate",money(q["Shipping cost"]))
+        st.metric("Calculated weight",f"{q['Weight (kg)']:,.2f} kg")
+        st.caption("Last calculated result. Existing courier slab formula retained; verify carrier charges.")
+        st.download_button("Download shipping estimate",pd.DataFrame([q]).to_csv(index=False),
+                           file_name="shipping_estimate.csv",mime="text/csv")
+        if st.button("Clear result"):
+            del st.session_state.shipping_quote
+            st.rerun()
+    else:
+        st.info("Enter shipment details to calculate a price.")
