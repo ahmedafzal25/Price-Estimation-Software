@@ -1,5 +1,7 @@
 """Shared authentication and presentation for the packaging workspace."""
 import os
+import hashlib
+import hmac
 import streamlit as st
 from pymongo import MongoClient
 
@@ -23,8 +25,21 @@ def start(title, admin=False):
                         uri = st.secrets.get("MONGODB_URI","")
                     except Exception:
                         pass
-                if not uri:
-                    st.error("Ask your administrator to configure MONGODB_URI.")
+                standalone = os.getenv("ESTIMATOR_ADMIN_HASH", "")
+                if not uri and standalone:
+                    try:
+                        salt, expected = standalone.split(":",1)
+                        actual = hashlib.pbkdf2_hmac("sha256",password.encode(),bytes.fromhex(salt),600000).hex()
+                        if hmac.compare_digest(email.strip(),os.getenv("ESTIMATOR_ADMIN_USER","admin")) and hmac.compare_digest(actual,expected):
+                            st.session_state.login=True
+                            st.session_state.result={"email":email.strip(),"role":"admin"}
+                            st.rerun()
+                        else:
+                            st.error("Incorrect username or password.")
+                    except ValueError:
+                        st.error("Login configuration is invalid. Contact your administrator.")
+                elif not uri:
+                    st.error("Ask your administrator to configure the login service.")
                 elif not email.strip() or not password:
                     st.error("Enter your email and password.")
                 else:
