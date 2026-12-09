@@ -67,6 +67,10 @@ def clean_inputs(raw):
         elif rate:
             raise ValueError("Name every custom cost with a nonzero rate.")
     d["custom_costs"]=cleaned
+    choices={"machine":["Print Size","Sheet Size"],"inside":["None","Matte","Gloss","Soft Touch","Aqueous Coating"],"outside":["None","Matte","Gloss","Soft Touch","Aqueous Coating"],"corrugation":["None","Single Side","Double Side"],"flute":["L1","E Flute","B Flute"],"window":["None","With PVC"]}
+    for key,allowed in choices.items():
+        if d[key] not in allowed:
+            raise ValueError("Invalid selection: "+key)
     if d["quantity"]<1 or d["up"]<1 or d["cmyk"]>8:
         raise ValueError("Invalid quantity, up count or process color count.")
     return d
