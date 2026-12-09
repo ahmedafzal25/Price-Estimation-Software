@@ -89,7 +89,8 @@ def results(parts,markup,prefix):
                 for field in ("client","email","phone","job","csr","notes"):
                     template[field]=""
                 templates[name.strip()[:100]]=template
-                st.success("Saved for this session. Download a draft for reuse after logout.")
+                st.toast("Template saved for this session.")
+                st.rerun()
     with st.expander("Internal estimate & production details"):
         a,b,c = st.tabs(["Cost breakdown","Production","Quote inputs"])
         with a:
@@ -183,7 +184,7 @@ def show_box(rigid=False):
     if st.session_state[key]:
         previous=st.session_state[key]
         col_a,col_b=st.columns([3,2])
-        edit_idx=col_a.selectbox("Existing component",range(len(previous)),format_func=lambda i:previous[i]["inputs"]["component"] or f"Component {i+1}",key=prefix+"_edit_index") if rigid else 0
+        edit_idx=col_a.selectbox("Existing component",range(len(previous)),format_func=lambda i:previous[i]["inputs"]["component"] or f"Component {i+1}",key=prefix+"_edit_index_"+str(len(previous))) if rigid else 0
         if col_b.button("Edit existing specifications",key=prefix+"_edit_existing"):
             st.session_state[prefix+"_loaded"]={**deepcopy(previous[edit_idx]["inputs"]),"markup":st.session_state[prefix+"_saved_markup"]}
             st.session_state[prefix+"_editing"]=edit_idx
@@ -205,7 +206,7 @@ def show_box(rigid=False):
     st.caption("Choose a template, enter the sheet size and order quantity, then calculate. All starting values are editable.")
     left,right = st.columns([3,2],gap="large")
     with left:
-        d,submitted = inputs(prefix+"_"+str(st.session_state[generation_key])+"_"+mode+"_"+preset,rigid,mode=="Quick quote",presets[preset])
+        d,submitted = inputs(prefix+"_"+str(st.session_state[generation_key])+"_"+mode+"_"+preset,rigid,mode=="Quick quote",presets[preset],editing=prefix+"_editing" in st.session_state)
     with right:
         if submitted:
             try:
@@ -224,7 +225,8 @@ def show_box(rigid=False):
                 st.session_state.pop(prefix+"_editing",None)
                 st.session_state.pop(prefix+"_comparison",None)
                 st.session_state[prefix+"_saved_markup"] = d["markup"]
-                st.success("Component added." if rigid else "Estimate calculated.")
+                st.toast("Estimate updated." if editing is not None else ("Component added." if rigid else "Estimate calculated."))
+                st.rerun()
             except (ValueError,KeyError,IndexError,TypeError,OSError) as exc:
                 st.error("Estimate not updated: "+str(exc))
         parts = st.session_state[key]
