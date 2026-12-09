@@ -147,11 +147,12 @@ def results(parts,markup,prefix):
         if q["profit"]<0:
             st.warning("This quote is below cost.")
         customer=parts[0]["inputs"]
+        specs="\n".join(f"{p['inputs']['component'] or 'Component'}: {p['inputs']['material']}, {p['inputs']['gsm']:g} GSM, {p['inputs']['cmyk']} process colors, outside {p['inputs']['outside']} lamination" for p in parts)
         quote=f"""PACKAGING QUOTATION
 Client: {customer.get('client','')}
 Reference: {customer.get('job','')}
 Quantity: {qty:,} boxes
-Material: {customer['material']}
+Specifications:\n{specs}
 Unit selling price: {money(q['unit'])}
 Total selling price: {money(q['selling'])}
 Includes additional charges: {money(extras)}
@@ -189,7 +190,8 @@ def show_box(rigid=False):
     st.session_state.setdefault(generation_key,0)
     if st.button("Start new estimate",key=prefix+"_reset"):
         st.session_state[key] = []
-        st.session_state.pop(prefix+"_comparison",None)
+        for suffix in ("_comparison","_extras","_discount","_compare"):
+            st.session_state.pop(prefix+suffix,None)
         st.session_state[prefix+"_saved_markup"] = 0
         st.session_state[generation_key] += 1
         st.rerun()
