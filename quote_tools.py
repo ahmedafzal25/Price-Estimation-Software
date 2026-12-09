@@ -31,14 +31,15 @@ def compare_quantities(parts, quantities, markup, rigid=False):
         rows.append({"Quantity":q,"Cost / box":cost/q,"Selling / box":price/q,"Total selling":price})
     return pd.DataFrame(rows)
 
-def selling_summary(parts, markup, extras=0, discount=0):
-    if extras<0 or not 0<=discount<=100:
+def selling_summary(parts, markup, extras=0, discount=0, tax=0):
+    if extras<0 or not 0<=discount<=100 or not 0<=tax<=100:
         raise ValueError("Invalid additional charge or discount.")
     _,_,_,cost,price=totals(parts,markup)
     selling=price*(1-discount/100)+extras
     # Extra charges are pass-through: equal cost and revenue; no extra markup.
     landed_cost=cost+extras
     profit=selling-landed_cost
-    return {"manufacturing":cost,"selling":selling,"cost":landed_cost,
+    tax_amount=selling*tax/100
+    return {"manufacturing":cost,"selling":selling,"tax":tax_amount,"invoice":selling+tax_amount,"invoice_unit":(selling+tax_amount)/parts[0]["quantity"],"cost":landed_cost,
             "profit":profit,"margin":profit/selling*100 if selling else 0,
             "unit":selling/parts[0]["quantity"]}
