@@ -2,15 +2,6 @@ import streamlit as st
 import pandas as pd
 import math
 import os
-st.set_page_config(layout="wide")
-if "df" not in st.session_state:
-  if os.path.exists("Rate.csv"):
-      st.session_state["df"]=pd.read_csv("Rate.csv")
-  else:
-      st.session_state["df"]=pd.read_csv("rate_.csv")
-      st.session_state["df"].to_csv("Rate.csv",index=False)
-
-
 ####################### Shipping ###################
 @st.cache_data
 def shipping_cost_vol(w_s,l_s,height,Qty,shiping_df,company_name,custom_weight_add):
