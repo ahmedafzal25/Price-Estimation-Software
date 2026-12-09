@@ -33,8 +33,10 @@ def estimate(d, rate_table, rigid=False):
         raise ValueError("Material rate is missing.")
     if not all(math.isfinite(float(v)) and float(v)>=0 for v in machine.iloc[0,1:]):
         raise ValueError("Invalid rate table. Contact an administrator.")
-    ps = f.Print_Sheet_calculator(q/d["up"])
-    ls = f.Lamination_sheets_calculator(q/d["up"])
+    ps = d.get("print_sheets_override",0) or f.Print_Sheet_calculator(q/d["up"])
+    ls = d.get("lamination_sheets_override",0) or f.Lamination_sheets_calculator(q/d["up"])
+    if ps < q/d["up"] or ls < q/d["up"]:
+        raise ValueError("Production sheet counts cannot be lower than the net required sheets.")
     if ps > 39719 or q > 39719:
         raise ValueError("Quantity exceeds the existing pricing tiers; an approved high-volume rate is required.")
     c,p,m = f.Printing_Calculator(machine,d["cmyk"],d["pantone"],d["metallic"],ps)
@@ -70,6 +72,15 @@ def estimate(d, rate_table, rigid=False):
         else:
             material["PVC window"] = 0
     misc = d["misc"] if d["include_misc"] else 0
+    for i,row in enumerate(d.get("custom_costs",[]),1):
+        value=row["Rate"]*(q if row["Basis"]=="Per box" else 1)
+        label=f"Custom {i}: {row['Item']}"
+        if row["Category"]=="Material":
+            material[label]=value
+        elif row["Category"]=="Labour":
+            labour[label]=value
+        else:
+            misc+=value
     return dict(inputs=d.copy(), machine=machine.iloc[0].to_dict(), print_sheets=ps,
                 lamination_sheets=ls, material=material, labour=labour, misc=misc, quantity=q)
 
