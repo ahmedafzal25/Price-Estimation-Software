@@ -103,6 +103,8 @@ def results(parts,markup,prefix):
                      column_config={"Amount":st.column_config.NumberColumn(format="%.2f")})
     with b:
         st.dataframe(pd.DataFrame(production),hide_index=True,use_container_width=True)
+        if any(p["machine"]["Machine_size"] == "20x29" for p in parts):
+            st.warning("Legacy 25x36 selector uses the existing 20x29 rate row. Confirm with production before quoting.")
         with st.expander("Machine rates used"):
             for p in parts:
                 st.dataframe(pd.DataFrame([p["machine"]]),hide_index=True,use_container_width=True)
@@ -128,14 +130,16 @@ def show_box(rigid=False):
     st.caption("Create a manufacturing estimate and selling price from your production specifications.")
     if rigid:
         st.info("Add the lid, base, wrap or other parts separately with the same finished-box quantity. All component costs are combined.")
+    generation_key = prefix+"_generation"
+    st.session_state.setdefault(generation_key,0)
     if st.button("Start new estimate",key=prefix+"_reset"):
-        for k in list(st.session_state):
-            if k.startswith(prefix+"_"):
-                del st.session_state[k]
+        st.session_state[key] = []
+        st.session_state[prefix+"_saved_markup"] = 0
+        st.session_state[generation_key] += 1
         st.rerun()
     left,right = st.columns([3,2],gap="large")
     with left:
-        d,submitted = inputs(prefix,rigid)
+        d,submitted = inputs(prefix+"_"+str(st.session_state[generation_key]),rigid)
     with right:
         if submitted:
             try:
