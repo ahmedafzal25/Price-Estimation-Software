@@ -16,7 +16,7 @@ def results(parts,markup,prefix):
     a,b = st.columns(2)
     a.metric("Manufacturing cost / box",money(cost/qty))
     b.metric("Selling price / box",money(price/qty))
-    st.metric("Total selling price",money(price))
+    st.metric("Total selling price",money(price),help="Before any quote-specific discounts, taxes or extra charges.")
     a,b = st.columns(2)
     a.metric("Material cost",money(material))
     b.metric("Labour cost",money(labour))
@@ -33,29 +33,6 @@ def results(parts,markup,prefix):
         production.append({"Component":name,"Machine":p["machine"]["Machine_size"],
                            "Print sheets":p["print_sheets"],"Lamination sheets":p["lamination_sheets"]})
     frame = pd.DataFrame(rows)
-    a,b,c = st.tabs(["Cost breakdown","Production","Quote inputs"])
-    with a:
-        st.dataframe(frame,hide_index=True,use_container_width=True,
-                     column_config={"Amount":st.column_config.NumberColumn(format="%.2f")})
-    with b:
-        st.dataframe(pd.DataFrame(production),hide_index=True,use_container_width=True)
-        if any(p["machine"]["Machine_size"] == "20x29" for p in parts):
-            st.warning("Legacy 25x36 selector uses the existing 20x29 rate row. Confirm with production before quoting.")
-        with st.expander("Machine rates used"):
-            for p in parts:
-                st.dataframe(pd.DataFrame([p["machine"]]),hide_index=True,use_container_width=True)
-    with c:
-        for p in parts:
-            st.dataframe(pd.DataFrame({"Field":list(p["inputs"]),"Value":[str(v) for v in p["inputs"].values()]}),
-                         hide_index=True,use_container_width=True)
-            if p["inputs"]["misc"] and not p["inputs"]["include_misc"]:
-                st.warning("Entered miscellaneous costs are excluded from the selling price.")
-    summary = pd.DataFrame([{"Category":"Summary","Item":k,"Amount":v} for k,v in
-        [("Production total",cost),("Markup",price-cost),("Selling total",price),
-         ("Selling price per box",price/qty),("Finished boxes",qty)]])
-    st.download_button("Download estimate CSV",pd.concat([frame,summary],ignore_index=True).to_csv(index=False),
-                       file_name=prefix+"_estimate.csv",mime="text/csv")
-    st.download_button("Download internal Excel estimate",workbook({"Summary":summary,"Cost breakdown":frame,"Production":pd.DataFrame(production)}),file_name="internal_estimate.xlsx",mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",key=prefix+"_excel")
     st.caption("Foam and shipping are separate unless explicitly included below.")
     with st.expander("Customer quote & profit calculator",expanded=True):
         st.caption("Discount applies to the box selling price. Additional charges are passed through at cost.")
@@ -113,6 +90,30 @@ def results(parts,markup,prefix):
                     template[field]=""
                 templates[name.strip()[:100]]=template
                 st.success("Saved for this session. Download a draft for reuse after logout.")
+    with st.expander("Internal estimate & production details"):
+        a,b,c = st.tabs(["Cost breakdown","Production","Quote inputs"])
+        with a:
+            st.dataframe(frame,hide_index=True,use_container_width=True,
+                         column_config={"Amount":st.column_config.NumberColumn(format="%.2f")})
+        with b:
+            st.dataframe(pd.DataFrame(production),hide_index=True,use_container_width=True)
+            if any(p["machine"]["Machine_size"] == "20x29" for p in parts):
+                st.warning("Legacy 25x36 selector uses the existing 20x29 rate row. Confirm with production before quoting.")
+            with st.expander("Machine rates used"):
+                for p in parts:
+                    st.dataframe(pd.DataFrame([p["machine"]]),hide_index=True,use_container_width=True)
+        with c:
+            for p in parts:
+                st.dataframe(pd.DataFrame({"Field":list(p["inputs"]),"Value":[str(v) for v in p["inputs"].values()]}),
+                             hide_index=True,use_container_width=True)
+                if p["inputs"]["misc"] and not p["inputs"]["include_misc"]:
+                    st.warning("Entered miscellaneous costs are excluded from the selling price.")
+        summary = pd.DataFrame([{"Category":"Summary","Item":k,"Amount":v} for k,v in
+            [("Production total",cost),("Markup",price-cost),("Selling total",price),
+             ("Selling price per box",price/qty),("Finished boxes",qty)]])
+        st.download_button("Download estimate CSV",pd.concat([frame,summary],ignore_index=True).to_csv(index=False),
+                           file_name=prefix+"_estimate.csv",mime="text/csv")
+        st.download_button("Download internal Excel estimate",workbook({"Summary":summary,"Cost breakdown":frame,"Production":pd.DataFrame(production)}),file_name="internal_estimate.xlsx",mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",key=prefix+"_excel")
     with st.expander("Compare order quantities"):
         st.caption("Uses the same specifications and saved machine rates. Manual packing, tape and miscellaneous totals remain fixed; review them before quoting.")
         raw=st.text_input("Quantities, separated by commas",value="250, 500, 1000, 2500, 5000",key=prefix+"_compare")
@@ -201,7 +202,7 @@ def show_box(rigid=False):
             st.session_state.pop(prefix+"_editing",None)
             st.session_state[prefix+"_preset"]="Custom"
             st.rerun()
-    st.caption("Templates provide editable starting assumptions, not approved specifications. All rates are from your existing tables.")
+    st.caption("Choose a template, enter the sheet size and order quantity, then calculate. All starting values are editable.")
     left,right = st.columns([3,2],gap="large")
     with left:
         d,submitted = inputs(prefix+"_"+str(st.session_state[generation_key])+"_"+mode+"_"+preset,rigid,mode=="Quick quote",presets[preset])
