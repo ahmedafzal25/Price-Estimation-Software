@@ -157,7 +157,8 @@ def show_box(rigid=False):
                 parts=[estimate(d,rates(),rigid) for d in specs]
                 st.session_state[key]=parts
                 st.session_state[prefix+"_saved_markup"]=markup
-                st.session_state[prefix+"_loaded"]=specs[0]
+                st.session_state.pop(prefix+"_editing",None)
+                st.session_state[prefix+"_loaded"]={**specs[0],"markup":markup}
                 for field in ("extras","discount","tax","currency","company","terms"):
                     if field in settings:
                         value=settings[field]
@@ -178,12 +179,28 @@ def show_box(rigid=False):
             except (ValueError,TypeError,KeyError,IndexError,OSError) as exc:
                 st.error("Could not open draft: "+str(exc))
         st.caption("Drafts store specifications, not frozen prices. Opening recalculates using current rates.")
+    if st.session_state[key]:
+        previous=st.session_state[key]
+        col_a,col_b=st.columns([3,2])
+        edit_idx=col_a.selectbox("Existing component",range(len(previous)),format_func=lambda i:previous[i]["inputs"]["component"] or f"Component {i+1}",key=prefix+"_edit_index") if rigid else 0
+        if col_b.button("Edit existing specifications",key=prefix+"_edit_existing"):
+            st.session_state[prefix+"_loaded"]={**deepcopy(previous[edit_idx]["inputs"]),"markup":st.session_state[prefix+"_saved_markup"]}
+            st.session_state[prefix+"_editing"]=edit_idx
+            st.session_state[prefix+"_preset"]="Loaded quote"
+            st.session_state[generation_key]+=1
+            st.rerun()
     a,b = st.columns([1,1])
     mode = a.radio("Quote mode",["Quick quote","Advanced"],horizontal=True,key=prefix+"_mode")
     presets={**PRESETS,**st.session_state.get(prefix+"_templates",{})}
     if prefix+"_loaded" in st.session_state:
         presets["Loaded quote"]=st.session_state[prefix+"_loaded"]
     preset = b.selectbox("Starting template",list(presets),key=prefix+"_preset")
+    if prefix+"_editing" in st.session_state:
+        st.info("Editing an existing component. Submit to replace it instead of adding another.")
+        if st.button("Cancel edit",key=prefix+"_cancel_edit"):
+            st.session_state.pop(prefix+"_editing",None)
+            st.session_state[prefix+"_preset"]="Custom"
+            st.rerun()
     st.caption("Templates provide editable starting assumptions, not approved specifications. All rates are from your existing tables.")
     left,right = st.columns([3,2],gap="large")
     with left:
@@ -196,7 +213,14 @@ def show_box(rigid=False):
                 old = st.session_state[key]
                 if rigid and old and part["quantity"] != old[0]["quantity"]:
                     raise ValueError("All rigid components must use the same quantity.")
-                st.session_state[key] = old+[part] if rigid else [part]
+                editing=st.session_state.get(prefix+"_editing")
+                if rigid and editing is not None and 0<=editing<len(old):
+                    updated=list(old)
+                    updated[editing]=part
+                    st.session_state[key]=updated
+                else:
+                    st.session_state[key] = old+[part] if rigid else [part]
+                st.session_state.pop(prefix+"_editing",None)
                 st.session_state.pop(prefix+"_comparison",None)
                 st.session_state[prefix+"_saved_markup"] = d["markup"]
                 st.success("Component added." if rigid else "Estimate calculated.")
@@ -208,6 +232,7 @@ def show_box(rigid=False):
                 st.write(f"**{len(parts)} component(s) included**")
                 if st.button("Remove last component",key=prefix+"_remove"):
                     st.session_state[key] = parts[:-1]
+                    st.session_state.pop(prefix+"_editing",None)
                     st.session_state.pop(prefix+"_comparison",None)
                     st.session_state[prefix+"_saved_markup"] = parts[-2]["inputs"]["markup"] if len(parts)>1 else 0
                     st.rerun()
