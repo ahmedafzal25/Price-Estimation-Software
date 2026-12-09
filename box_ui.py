@@ -1,89 +1,13 @@
 """User-facing printed and rigid box quote builder."""
 import pandas as pd
 import math
+from copy import deepcopy
+from quote_workspace import DEFAULTS, PRESETS, clean_inputs, draft_json, read_draft, workbook
+from quote_form import inputs
 from quote_tools import fit_blanks, compare_quantities, selling_summary
 import streamlit as st
 from box_pricing import estimate, rates, totals
 from ui_common import money, number
-
-MATERIALS = ["Bleached Card","Bleached Card Pasted","Bux Board","Bux Board Pasted",
-             "Art Card","Grey Board","Kraft Local","Kraft Imported","Morocco","Art Paper","Rigid Box"]
-LAM = ["None","Matte","Gloss","Soft Touch","Aqueous Coating"]
-
-def pair(label,key):
-    a,b = st.columns(2)
-    return (number(label+" length (in)",key+"_l",a),number(label+" width (in)",key+"_w",b))
-
-def inputs(prefix,rigid,quick=False,preset="Custom"):
-    config = {"Custom":("Bleached Card",300,4,"None"),"Standard printed":("Bleached Card",300,4,"None"),"Premium matte":("Art Card",350,4,"Matte"),"Kraft / minimal":("Kraft Local",300,1,"None"),"Unprinted":("Bleached Card",300,0,"None")}[preset]
-    stock,gsm,colors,finish=config
-    d = {}
-    def n(label,field,c=st,integer=False,default=0,minimum=0,help=None):
-        d[field] = number(label,prefix+"_"+field,c,integer,default,minimum,help)
-    with st.form(prefix+"_form"):
-        with st.expander("Customer & job details",expanded=not quick):
-            a,b = st.columns(2)
-            d["client"] = a.text_input("Client name",key=prefix+"_client")
-            d["csr"] = b.text_input("CSR / estimator",key=prefix+"_csr")
-            a,b = st.columns(2)
-            d["email"] = a.text_input("Email",key=prefix+"_email")
-            d["phone"] = b.text_input("Phone",key=prefix+"_phone")
-            d["job"] = st.text_input("Job / quote reference",key=prefix+"_job")
-        d["component"] = st.text_input("Component name",placeholder="Lid, base, wrap...") if rigid else "Printed box"
-        st.subheader("1. Material, size & quantity")
-        st.caption("Use flat sheet and print dimensions, not the assembled box size.")
-        a,b = st.columns(2)
-        d["material"] = a.selectbox("Material / stock",MATERIALS,index=MATERIALS.index(stock),key=prefix+"_stock")
-        n("GSM (grams per square metre)","gsm",b,default=gsm)
-        d["sheet_l"],d["sheet_w"] = pair("Sheet",prefix+"_sheet")
-        if quick:
-            d["print_l"],d["print_w"] = d["sheet_l"],d["sheet_w"]
-            d["machine"]="Sheet Size"
-            a,b=st.columns(2)
-            n("Boxes per sheet (up)","up",a,True,1,1,"Confirm the production layout with your estimator.")
-            n("Order quantity","quantity",b,True,1000,1)
-            st.caption("Quick mode assumes print size equals sheet size. Use Advanced for separate print dimensions.")
-        else:
-            d["print_l"],d["print_w"] = pair("Print",prefix+"_print")
-            a,b,c = st.columns(3)
-            d["machine"] = a.selectbox("Select machine by",["Print Size","Sheet Size"])
-            n("Boxes per sheet (up)","up",b,True,1,1,"Box blanks produced from one sheet.")
-            n("Required boxes","quantity",c,True,1000,1)
-        st.subheader("2. Printing & lamination")
-        a,b,c = st.columns(3)
-        d["cmyk"] = a.selectbox("Process / CMYK colors",list(range(9)),index=colors,key=prefix+"_cmyk")
-        n("Pantone colors","pantone",b,True)
-        n("Metallic colors","metallic",c,True)
-        a,b = st.columns(2)
-        d["inside"] = a.selectbox("Inside lamination",LAM)
-        d["outside"] = b.selectbox("Outside lamination",LAM,index=LAM.index(finish),key=prefix+"_outside")
-        st.subheader("3. Optional finishing")
-        st.caption("Expand only the processes you need; leave unused sizes at zero.")
-        if not rigid:
-            with st.expander("Corrugation & PVC window"):
-                a,b = st.columns(2)
-                d["corrugation"] = a.selectbox("Corrugation pasting",["None","Single Side","Double Side"])
-                d["flute"] = b.selectbox("Corrugation stock",["L1","E Flute","B Flute"])
-                d["window"] = st.selectbox("Window die-cut",["None","With PVC"])
-                d["window_size"] = pair("PVC window",prefix+"_window")
-        with st.expander("Foiling & spot UV"):
-            d["foil"] = pair("Foil",prefix+"_foil")
-            d["uv"] = pair("Spot UV",prefix+"_uv")
-        with st.expander("Embossing & debossing"):
-            d["emboss"] = pair("Emboss",prefix+"_emboss")
-            d["deboss"] = pair("Deboss",prefix+"_deboss")
-        st.subheader("4. Assembly, extras & profit")
-        with st.expander("Assembly, packing, tape & miscellaneous"):
-            a,b = st.columns(2)
-            n("Rigid making per box","making",a)
-            n("Packing (total)","packing",b)
-            a,b = st.columns(2)
-            n("Tape (total)","tape",a)
-            n("Miscellaneous (total)","misc",b)
-            d["include_misc"] = st.checkbox("Include miscellaneous in price",help="The original calculator displayed this amount without adding it. Enable to include it.")
-        n("Profit markup on cost (%)","markup",help="Selling price = cost × (1 + markup / 100).")
-        submitted = st.form_submit_button("Add component" if rigid else "Calculate estimate",type="primary",use_container_width=True)
-    return d,submitted
 
 def results(parts,markup,prefix):
     material,labour,misc,cost,price = totals(parts,markup)
@@ -131,35 +55,64 @@ def results(parts,markup,prefix):
          ("Selling price per box",price/qty),("Finished boxes",qty)]])
     st.download_button("Download estimate CSV",pd.concat([frame,summary],ignore_index=True).to_csv(index=False),
                        file_name=prefix+"_estimate.csv",mime="text/csv")
-    st.caption("Foam and shipping are estimated separately unless explicitly added below.")
+    st.download_button("Download internal Excel estimate",workbook({"Summary":summary,"Cost breakdown":frame,"Production":pd.DataFrame(production)}),file_name="internal_estimate.xlsx",mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",key=prefix+"_excel")
+    st.caption("Foam and shipping are separate unless explicitly included below.")
     with st.expander("Customer quote & profit calculator",expanded=True):
-        st.caption("Optional shipping, foam and other charges are passed through at cost; discount applies only to the box selling price.")
+        st.caption("Discount applies to the box selling price. Additional charges are passed through at cost.")
         x,y=st.columns(2)
         extras=x.number_input("Extra charges (total)",min_value=0.0,key=prefix+"_extras")
         discount=y.number_input("Discount (%)",min_value=0.0,max_value=100.0,key=prefix+"_discount")
-        q=selling_summary(parts,markup,extras,discount)
         x,y=st.columns(2)
-        x.metric("Final customer total",money(q["selling"]))
-        y.metric("Final price / box",money(q["unit"]))
+        tax=x.number_input("Tax (%)",min_value=0.0,max_value=100.0,key=prefix+"_tax")
+        currency=y.text_input("Currency label (no conversion)",value="PKR",max_chars=12,key=prefix+"_currency")
+        method=st.radio("Price adjustment",["Use calculated markup","Custom markup","Target gross margin"],horizontal=True,key=prefix+"_price_method")
+        final_markup=markup
+        if method=="Custom markup":
+            final_markup=st.number_input("Custom markup (%)",min_value=0.,value=float(markup),key=prefix+"_final_markup")
+        elif method=="Target gross margin":
+            margin=st.number_input("Target margin before discount (%)",min_value=0.,max_value=99.,value=float(min(99,100*markup/(100+markup))),key=prefix+"_target_margin")
+            final_markup=100*margin/(100-margin)
+        shipping=st.session_state.get("shipping_quote",{})
+        foam=st.session_state.get("foam_results",[])
+        shipping_charge=shipping.get("Shipping cost",0) if shipping and st.checkbox("Include last shipping estimate",key=prefix+"_include_shipping",help="Confirm this shipping estimate belongs to the current job.") else 0
+        foam_charge=sum(f["Total"] for f in foam) if foam and st.checkbox("Include current foam estimate",key=prefix+"_include_foam",help="Confirm insert quantities match this order.") else 0
+        charges=extras+shipping_charge+foam_charge
+        q=selling_summary(parts,final_markup,charges,discount,tax)
+        x,y=st.columns(2)
+        x.metric("Final customer total",currency+" "+money(q["invoice"]))
+        y.metric("Final price / box",money(q["invoice_unit"]))
         x,y=st.columns(2)
         x.metric("Estimated profit",money(q["profit"]))
         y.metric("Gross margin",f"{q['margin']:.1f}%")
         if q["profit"]<0:
             st.warning("This quote is below cost.")
+        with st.expander("Customize customer quotation"):
+            company=st.text_input("Company name",value="Packaging",key=prefix+"_company")
+            terms=st.text_area("Quotation terms",value="Subject to confirmation of artwork, dimensions and production specifications.",key=prefix+"_terms")
         customer=parts[0]["inputs"]
         specs="\n".join(f"{p['inputs']['component'] or 'Component'}: {p['inputs']['material']}, {p['inputs']['gsm']:g} GSM, {p['inputs']['cmyk']} process colors, outside {p['inputs']['outside']} lamination" for p in parts)
-        quote=f"""PACKAGING QUOTATION
-Client: {customer.get('client','')}
-Reference: {customer.get('job','')}
-Quantity: {qty:,} boxes
-Specifications:\n{specs}
-Unit selling price: {money(q['unit'])}
-Total selling price: {money(q['selling'])}
-Includes additional charges: {money(extras)}
-Discount: {discount:g}%
-Subject to confirmation of artwork, dimensions, production specifications and applicable taxes.
-"""
+        info=[("Company",company),("Client",customer.get("client","")),("Reference",customer.get("job","")),
+            ("Product",customer.get("box_style","")),("Finished size",customer.get("finished_size","")),
+            ("Quantity",qty),("Specifications",specs),("Currency",currency),("Subtotal",round(q["selling"],2)),
+            ("Additional charges included",round(charges,2)),("Discount (%)",discount),("Tax",round(q["tax"],2)),
+            ("Grand total",round(q["invoice"],2)),("Unit price incl. tax",round(q["invoice_unit"],2)),
+            ("Notes",customer.get("notes","")),("Terms",terms)]
+        quote="PACKAGING QUOTATION\n"+"\n".join(f"{k}: {v}" for k,v in info)
         st.download_button("Download customer quotation",quote,file_name="customer_quote.txt",mime="text/plain",key=prefix+"_customer")
+        st.download_button("Download customer Excel quotation",workbook({"Quotation":pd.DataFrame(info,columns=["Quotation","Value"])}),file_name="customer_quote.xlsx",mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",key=prefix+"_customer_xlsx")
+        settings={"extras":charges,"discount":discount,"tax":tax,"currency":currency,"company":company,"terms":terms}
+        st.download_button("Save editable quote draft",draft_json(parts,prefix=="rigid",final_markup,settings),file_name=prefix+"_draft.json",mime="application/json",key=prefix+"_draft")
+        name=st.text_input("Reusable template name",placeholder="e.g. Standard cosmetic carton",key=prefix+"_template_name")
+        if st.button("Save as custom template",key=prefix+"_save_template"):
+            if not name.strip() or name.strip() in PRESETS or name.strip()=="Loaded quote":
+                st.warning("Enter a unique custom template name.")
+            else:
+                templates=st.session_state.setdefault(prefix+"_templates",{})
+                template=deepcopy(parts[0]["inputs"])
+                for field in ("client","email","phone","job","csr","notes"):
+                    template[field]=""
+                templates[name.strip()[:100]]=template
+                st.success("Saved for this session. Download a draft for reuse after logout.")
     with st.expander("Compare order quantities"):
         st.caption("Uses the same specifications and saved machine rates. Manual packing, tape and miscellaneous totals remain fixed; review them before quoting.")
         raw=st.text_input("Quantities, separated by commas",value="250, 500, 1000, 2500, 5000",key=prefix+"_compare")
@@ -190,21 +143,55 @@ def show_box(rigid=False):
     st.session_state.setdefault(generation_key,0)
     if st.button("Start new estimate",key=prefix+"_reset"):
         st.session_state[key] = []
-        for suffix in ("_comparison","_extras","_discount","_compare"):
+        for suffix in ("_comparison","_extras","_discount","_compare","_tax","_loaded","_include_shipping","_include_foam","_price_method","_final_markup","_target_margin"):
             st.session_state.pop(prefix+suffix,None)
         st.session_state[prefix+"_saved_markup"] = 0
+        st.session_state[prefix+"_preset"]="Custom"
         st.session_state[generation_key] += 1
         st.rerun()
+    with st.expander("Open a saved quote draft"):
+        uploaded=st.file_uploader("Upload quote draft (.json)",type=["json"],key=prefix+"_upload")
+        if st.button("Open draft",disabled=uploaded is None,key=prefix+"_open"):
+            try:
+                specs,markup,settings=read_draft(uploaded.getvalue(),rigid)
+                parts=[estimate(d,rates(),rigid) for d in specs]
+                st.session_state[key]=parts
+                st.session_state[prefix+"_saved_markup"]=markup
+                st.session_state[prefix+"_loaded"]=specs[0]
+                for field in ("extras","discount","tax","currency","company","terms"):
+                    if field in settings:
+                        value=settings[field]
+                        if field in ("extras","discount","tax"):
+                            if not isinstance(value,(float,int)) or not math.isfinite(value) or value<0 or (field!="extras" and value>100):
+                                continue
+                            value=float(value)
+                        elif not isinstance(value,str) or len(value)>5000:
+                            continue
+                        st.session_state[prefix+"_"+field]=value[:12] if field=="currency" else value
+                st.session_state[prefix+"_preset"]="Loaded quote"
+                st.session_state[prefix+"_price_method"]="Use calculated markup"
+                st.session_state[prefix+"_include_shipping"]=False
+                st.session_state[prefix+"_include_foam"]=False
+                st.session_state[generation_key]+=1
+                st.session_state.pop(prefix+"_comparison",None)
+                st.rerun()
+            except (ValueError,TypeError,KeyError,IndexError,OSError) as exc:
+                st.error("Could not open draft: "+str(exc))
+        st.caption("Drafts store specifications, not frozen prices. Opening recalculates using current rates.")
     a,b = st.columns([1,1])
     mode = a.radio("Quote mode",["Quick quote","Advanced"],horizontal=True,key=prefix+"_mode")
-    preset = b.selectbox("Starting template",["Custom","Standard printed","Premium matte","Kraft / minimal","Unprinted"],key=prefix+"_preset")
+    presets={**PRESETS,**st.session_state.get(prefix+"_templates",{})}
+    if prefix+"_loaded" in st.session_state:
+        presets["Loaded quote"]=st.session_state[prefix+"_loaded"]
+    preset = b.selectbox("Starting template",list(presets),key=prefix+"_preset")
     st.caption("Templates provide editable starting assumptions, not approved specifications. All rates are from your existing tables.")
     left,right = st.columns([3,2],gap="large")
     with left:
-        d,submitted = inputs(prefix+"_"+str(st.session_state[generation_key])+"_"+mode+"_"+preset,rigid,mode=="Quick quote",preset)
+        d,submitted = inputs(prefix+"_"+str(st.session_state[generation_key])+"_"+mode+"_"+preset,rigid,mode=="Quick quote",presets[preset])
     with right:
         if submitted:
             try:
+                d=clean_inputs(d)
                 part = estimate(d,rates(),rigid)
                 old = st.session_state[key]
                 if rigid and old and part["quantity"] != old[0]["quantity"]:
