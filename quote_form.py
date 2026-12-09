@@ -9,7 +9,7 @@ from ui_common import number
 MATERIALS=["Bleached Card","Bleached Card Pasted","Bux Board","Bux Board Pasted","Art Card","Grey Board","Kraft Local","Kraft Imported","Morocco","Art Paper","Rigid Box"]
 LAM=["None","Matte","Gloss","Soft Touch","Aqueous Coating"]
 
-def inputs(prefix,rigid,quick=False,defaults=None):
+def inputs(prefix,rigid,quick=False,defaults=None,editing=False):
     v=deepcopy(DEFAULTS)
     v.update(defaults or {})
     d={}
@@ -118,5 +118,5 @@ def inputs(prefix,rigid,quick=False,defaults=None):
             txt("Phone","phone",b)
             txt("Job / quote reference","job")
             d["notes"]=st.text_area("Notes / special instructions",value=v["notes"],key=prefix+"_notes")
-        submitted=st.form_submit_button("Add component" if rigid else "Calculate estimate",type="primary",use_container_width=True)
+        submitted=st.form_submit_button("Update component" if rigid and editing else ("Add component" if rigid else "Calculate estimate"),type="primary",use_container_width=True)
     return d,submitted
